@@ -37,9 +37,12 @@
   s("distance_du_trajet", 18.4, "km"); s("carburant_du_trajet", 1.1, "L"); s("cout_du_trajet", 1.92, "€"); s("temps_a_l_arret_du_trajet", 3, "min");
   s("sonde_o2_amont", 0.72, "V"); s("sonde_o2_aval", 0.64, "V");
   for (const [k, p, t] of [["avg", 2.4, 24], ["avd", 2.41, 24], ["arg", 2.32, 22], ["ard", 1.85, 22]]) { s(`pression_pneu_${k}`, p, "bar"); s(`temp_pneu_${k}`, t, "°C"); }
+  // ?garee : voiture arrêtée ; ?conducteur= vide : sans prénom réglé
+  const qui = new URLSearchParams(location.search).get("conducteur") ?? "Camille", garee = new URLSearchParams(location.search).has("garee");
+  if (qui) s("conducteur", garee ? "Personne" : qui, "", { dernier_conducteur: qui });
   for (const i of [1, 2, 3, 4]) s(`rates_cylindre_${i}`, 0);
   const b = "binary_sensor.obd2ha_demo_";
-  for (const [n, v] of [["connectee", "on"], ["en_deplacement", "on"], ["dashcam", "off"]]) etats[b + n] = { state: v, attributes: {} };
+  for (const [n, v] of [["connectee", garee ? "off" : "on"], ["en_deplacement", garee ? "off" : "on"], ["dashcam", "off"]]) etats[b + n] = { state: v, attributes: {} };
   etats["device_tracker.obd2ha_demo"] = { state: "not_home", attributes: {} };
   const hass = { states: etats, entities: { [`${b}connectee`]: { device_id: "demo" } }, devices: { demo: { name: "Ma voiture" } }, callWS: async () => ({}) };
   const p = new URLSearchParams(location.search);

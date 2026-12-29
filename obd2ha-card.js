@@ -1,7 +1,7 @@
 /* Carte OBD2HA pour Home Assistant : cadrans, dessin annoté, tuiles et santé moteur
    d'une voiture suivie par l'intégration OBD2HA.
    https://github.com/Marlboro62/obd2ha-card — AGPL-3.0 */
-const CARD_VERSION = "2.0.0-beta.2";
+const CARD_VERSION = "2.0.0-beta.3";
 
 const BAD = new Set(["unknown", "unavailable", "none", ""]);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -43,6 +43,7 @@ const MESURES = {
   o2_amont: [/sonde_o2_amont$/, /^tension_o2_banc_1_capteur_1$/],
   o2_aval: [/sonde_o2_aval$/, /^tension_o2_banc_1_capteur_2$/],
   boucle: [/boucle_de_richesse/],
+  conducteur: [/^conducteur$/],
 };
 for (const i of [1, 2, 3, 4, 5, 6, 7, 8]) {
   MESURES[`cyl${i}`] = [new RegExp(`rates.*cyl(indre)?_${i}$`)];
@@ -294,6 +295,11 @@ class Obd2haCard extends HTMLElement {
     }
     const scene = this._scene(D, roues, tags);
 
+    // qui conduit : le prénom réglé sur le téléphone qui lit la voiture ; garée, le dernier
+    const co = h.states[this._id("conducteur")], nomCo = co && !BAD.has(co.state) && co.state !== "Personne" ? co.state : "", dernier = co?.attributes.dernier_conducteur;
+    const volant = !co ? "" : on && nomCo ? `Au volant : <b>${esc(nomCo)}</b>` : on && co.state !== "Personne" ? "Conducteur inconnu" : dernier ? `Dernier conducteur : <b>${esc(dernier)}</b>` : "";
+    const qui = volant ? `<div class="qui${on && nomCo ? " on" : ""}" data-e="${esc(this._id("conducteur"))}"><ha-icon icon="mdi:steering"></ha-icon><span>${volant}</span></div>` : "";
+
     const tl = this._n("trajet_l"), cout = this._n("trajet_cout");
     const T = (icon, nom, k, dec, s, cl) => a(k) && this._tile(icon, nom, this._u(k, dec), this._id(k), s, cl);
     const toutes = {
@@ -342,7 +348,7 @@ class Obd2haCard extends HTMLElement {
       }).sort((x, y) => x[0].localeCompare(y[0], "fr"));
       liste = `<div class="liste">${rows.map(([n, x, i]) => `<div data-e="${esc(i)}"><span>${esc(n)}</span><b>${esc(x)}</b></div>`).join("")}</div>`;
     }
-    this._pose(`${c.style} ${c.theme}${on ? "" : " off"}`, `${head}<div class="corps"><div class="hero"><div class="g"><div class="dials">${dials}</div>${pill}</div>${scene}</div>${pli}${plie ? "" : `${tiles.length ? `<div class="tiles">${tiles.join("")}</div>` : ""}${sante}`}${liste}</div>`);
+    this._pose(`${c.style} ${c.theme}${on ? "" : " off"}`, `${head}<div class="corps"><div class="hero"><div class="g"><div class="dials">${dials}</div><div class="etats">${qui}${pill}</div></div>${scene}</div>${pli}${plie ? "" : `${tiles.length ? `<div class="tiles">${tiles.join("")}</div>` : ""}${sante}`}${liste}</div>`);
   }
 
   _pose(classe, html) {
@@ -413,6 +419,8 @@ svg text { text-anchor: middle; font-family: inherit; }
 .dial .bl.glow { filter: drop-shadow(0 0 4px rgba(255, 255, 255, .5)); }
 .pill { width: fit-content; max-width: 100%; margin: calc(var(--u) * 20) auto 0; display: flex; align-items: center; gap: 8px; padding: calc(var(--u) * 6) calc(var(--u) * 10); font-size: calc(var(--u) * 16); border: 1px solid #33405a; border-radius: 7px; background: #1e273a; --mdc-icon-size: calc(var(--u) * 22); }
 .sport .pill { margin-top: calc(var(--u) * 12); padding: calc(var(--u) * 8) calc(var(--u) * 14); font-weight: 500; }
+.etats { display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * 8); margin-top: calc(var(--u) * 14); } .sport .etats { margin-top: calc(var(--u) * 8); } .etats .pill { margin: 0; }
+.qui { max-width: 100%; display: flex; align-items: center; gap: 7px; font-size: calc(var(--u) * 17); color: var(--mu); cursor: pointer; --mdc-icon-size: calc(var(--u) * 24); } .qui b { font-weight: 700; color: var(--tx); } .qui.on, .qui.on b { color: var(--ve); }
 .pill.ve { background: #1d3437; border-color: #2c5a48; } .pill.ve ha-icon { color: #4fbf6b; }
 .pill.ro { background: #3d2229; border-color: #8a3b44; } .pill.ro ha-icon { color: var(--ro); }
 .scene { position: relative; width: 100%; container-type: inline-size; }
@@ -479,7 +487,7 @@ ha-card.ha .tx span { color: var(--mu); } ha-card.ha.sport .ic, ha-card.ha .cy {
 @container (max-width: 720px) {
   ha-card { --u: .92px; }
   header { flex-wrap: wrap; } .ti { flex: 1 1 72%; } nav { margin-left: auto; }
-  .hero, .sport .hero { grid-template-columns: minmax(0, 1fr); gap: 14px; min-height: calc(54cqi + 256px); }
+  .hero, .sport .hero { grid-template-columns: minmax(0, 1fr); gap: 14px; min-height: calc(54cqi + 282px); }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cyl { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cy { white-space: normal; }
   footer { display: grid; grid-template-columns: auto auto; gap: 6px 12px; } footer span + span { border: 0; padding: 0; }

@@ -95,6 +95,9 @@ capteurs:
 
 Le bouton sous le dessin masque ou affiche les tuiles et la santé du moteur. Le choix est gardé sur chaque appareil.
 
+Si un prénom est réglé dans l'application OBD2HA de chaque téléphone, la carte montre qui est au volant,
+puis le dernier conducteur une fois la voiture garée (version complète de l'application).
+
 Un clic sur une valeur ouvre son historique. Le bouton ⋮ affiche tous les capteurs de la voiture.
 Hors ligne, les cadrans sont à zéro et les autres valeurs sont les dernières reçues.
 
