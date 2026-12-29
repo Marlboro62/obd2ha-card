@@ -50,6 +50,8 @@ et de son intégration, qui doivent être installées. Les capteurs sont trouvé
 3. Installez **Carte OBD2HA**, puis rechargez la page.
 4. Dans un tableau de bord, ajoutez la carte **OBD2HA**.
 
+La version 2.0 est en bêta : activez les versions bêta de ce dépôt dans le Marketplace pour la recevoir.
+
 Installation manuelle : copiez `obd2ha-card.js` dans `config/www`, puis ajoutez la ressource
 `/local/obd2ha-card.js` de type module JavaScript.
 

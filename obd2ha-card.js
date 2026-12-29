@@ -1,7 +1,7 @@
 /* Carte OBD2HA pour Home Assistant : cadrans, dessin annoté, tuiles et santé moteur
    d'une voiture suivie par l'intégration OBD2HA.
    https://github.com/Marlboro62/obd2ha-card — AGPL-3.0 */
-const CARD_VERSION = "0.2.0";
+const CARD_VERSION = "2.0.0-beta";
 
 const BAD = new Set(["unknown", "unavailable", "none", ""]);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
