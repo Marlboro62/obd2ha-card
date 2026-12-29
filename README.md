@@ -66,11 +66,13 @@ type: custom:obd2ha-card
 | `voiture` | la première | appareil OBD2HA, ou nom de la voiture dans ses capteurs (`sensor.obd2ha_<voiture>_…`) |
 | `nom` | nom de l'appareil | nom affiché |
 | `style` | `epure` | `epure` ou `sport` (cadrans gradués) |
+| `theme` | `nuit` | `nuit` (bleu nuit) ou `ha` (couleurs du thème de Home Assistant, clair ou sombre) |
 | `batterie` | | autre capteur de tension, affiché quand la voiture est hors ligne |
 | `capacite` | | capacité du réservoir en litres |
 | `pneu_bas` | `2` | pression sous laquelle un pneu passe en orange ; en rouge 0,4 plus bas |
 | `max_regime`, `max_vitesse` | `7000`, `240` | fin des cadrans |
 | `tuiles` | les 12 premières disponibles | liste des tuiles, dans l'ordre voulu |
+| `replie` | `false` | `true` : les détails sont masqués à l'ouverture |
 | `capteurs` | | capteur à utiliser pour une mesure, si la carte ne trouve pas le bon |
 | `image`, `photo`, `dessin` | | votre propre voiture, voir plus bas |
 
@@ -88,6 +90,8 @@ tuiles: [liquide, batterie, carburant, trajet]
 capteurs:
   huile: sensor.obd2ha_ma_voiture_temperature_d_huile_moteur
 ```
+
+Le bouton sous le dessin masque ou affiche les tuiles et la santé du moteur. Le choix est gardé sur chaque appareil.
 
 Un clic sur une valeur ouvre son historique. Le bouton ⋮ affiche tous les capteurs de la voiture.
 Hors ligne, les cadrans sont à zéro et les autres valeurs sont les dernières reçues.

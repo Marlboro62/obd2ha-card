@@ -1,7 +1,7 @@
 /* Carte OBD2HA pour Home Assistant : cadrans, dessin annoté, tuiles et santé moteur
    d'une voiture suivie par l'intégration OBD2HA.
    https://github.com/Marlboro62/obd2ha-card — AGPL-3.0 */
-const CARD_VERSION = "0.1.0";
+const CARD_VERSION = "0.2.0";
 
 const BAD = new Set(["unknown", "unavailable", "none", ""]);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -81,15 +81,16 @@ class Obd2haCard extends HTMLElement {
 
   static getConfigForm() {
     const n = (min, max, step) => ({ number: { min, max, step, mode: "box" } });
-    const labels = { voiture: "Voiture (vide : la première trouvée)", nom: "Nom affiché", style: "Style", batterie: "Tension de la batterie, voiture arrêtée (facultatif)", capacite: "Capacité du réservoir (L)", pneu_bas: "Pression de pneu basse (bar)", max_regime: "Régime maximal du cadran (tr/min)", max_vitesse: "Vitesse maximale du cadran (km/h)", image: "Image de votre voiture (adresse)", photo: "L'image est une photo, pas un dessin au trait" };
+    const labels = { voiture: "Voiture (vide : la première trouvée)", nom: "Nom affiché", style: "Style", theme: "Thème", batterie: "Tension de la batterie, voiture arrêtée (facultatif)", capacite: "Capacité du réservoir (L)", pneu_bas: "Pression de pneu basse (bar)", max_regime: "Régime maximal du cadran (tr/min)", max_vitesse: "Vitesse maximale du cadran (km/h)", replie: "Détails masqués à l'ouverture", image: "Image de votre voiture (adresse)", photo: "L'image est une photo, pas un dessin au trait" };
     return {
       schema: [
         { name: "voiture", selector: { device: { filter: { integration: "obd2ha" } } } },
         { name: "nom", selector: { text: {} } },
         { name: "style", selector: { select: { mode: "dropdown", options: [{ value: "epure", label: "Épuré" }, { value: "sport", label: "Sport (cadrans gradués)" }] } } },
+        { name: "theme", selector: { select: { mode: "dropdown", options: [{ value: "nuit", label: "Bleu nuit" }, { value: "ha", label: "Thème de Home Assistant" }] } } },
         { name: "batterie", selector: { entity: { domain: "sensor", device_class: "voltage" } } },
         { type: "grid", name: "", schema: [{ name: "capacite", selector: n(10, 200, 1) }, { name: "pneu_bas", selector: n(1, 9, 0.05) }, { name: "max_regime", selector: n(3000, 12000, 500) }, { name: "max_vitesse", selector: n(100, 400, 10) }] },
-        { name: "image", selector: { text: {} } }, { name: "photo", selector: { boolean: {} } },
+        { name: "replie", selector: { boolean: {} } }, { name: "image", selector: { text: {} } }, { name: "photo", selector: { boolean: {} } },
       ],
       computeLabel: (s) => labels[s.name] || s.name,
     };
@@ -98,9 +99,11 @@ class Obd2haCard extends HTMLElement {
   setConfig(c) {
     if (!c) throw new Error("Configuration absente.");
     if (c.style && !["epure", "sport"].includes(c.style)) throw new Error("« style » : epure ou sport.");
+    if (c.theme && !["nuit", "ha"].includes(c.theme)) throw new Error("« theme » : nuit ou ha.");
     if (c.tuiles && !Array.isArray(c.tuiles)) throw new Error("« tuiles » doit être une liste.");
-    this._c = { style: "epure", pneu_bas: 2, max_regime: 7000, max_vitesse: 240, ...c };
+    this._c = { style: "epure", theme: "nuit", pneu_bas: 2, max_regime: 7000, max_vitesse: 240, ...c };
     this._sig = this._cache = this._cleVu = null;
+    this._pli = undefined;
     if (this._hass) this._update();
   }
 
@@ -147,7 +150,7 @@ class Obd2haCard extends HTMLElement {
     if (!t.con) {
       if (this._sig === "vide") return;
       this._sig = "vide";
-      this._pose("vide", `<div class="corps"><p class="vide">${this._c.voiture ? "Cette voiture n'est pas dans OBD2HA." : "Aucune voiture OBD2HA trouvée."} Vérifiez que l'intégration OBD2HA est installée et que l'application a déjà envoyé des données.</p></div>`);
+      this._pose(`vide ${this._c.theme}`, `<div class="corps"><p class="vide">${this._c.voiture ? "Cette voiture n'est pas dans OBD2HA." : "Aucune voiture OBD2HA trouvée."} Vérifiez que l'intégration OBD2HA est installée et que l'application a déjà envoyé des données.</p></div>`);
       return;
     }
     const ids = [...Object.keys(t.ids).map((k) => this._id(k)), this._c.batterie, `device_tracker.obd2ha_${t.slug}`].filter(Boolean);
@@ -195,6 +198,18 @@ class Obd2haCard extends HTMLElement {
       `<text y="6" class="dv${chaud ? " a" : ""}">${fmt(o.v)}</text><text y="31" class="du${chaud ? " a" : ""}">${o.u}</text></svg><b>${o.nom}</b><small>${o.sous || "&nbsp;"}</small></div>`;
   }
 
+  // plié ou déplié : le choix est gardé sur l'appareil, pour chaque voiture ; sinon l'option « replie »
+  _replie() {
+    if (this._pli === undefined) {
+      try { this._pli = { 1: true, 0: false }[localStorage.getItem(`obd2ha-card:${this._trouve().slug}`)] ?? null; } catch (_) { this._pli = null; }
+    }
+    return this._pli ?? this._c.replie === true;
+  }
+  _plier() {
+    this._pli = !this._replie();
+    try { localStorage.setItem(`obd2ha-card:${this._trouve().slug}`, this._pli ? "1" : "0"); } catch (_) { /* stockage refusé */ }
+  }
+
   // étiquettes reliées au dessin (point, trait et place en unités du dessin)
   _scene(D, roues, tags) {
     const W = D.largeur, H = D.hauteur, c = this._c;
@@ -213,7 +228,7 @@ class Obd2haCard extends HTMLElement {
   }
 
   _tile(icon, nom, val, id, sous, c = "") {
-    return `<div class="tile ${c}" data-e="${esc(id)}"><div class="ic"><ha-icon icon="${icon}"></ha-icon></div><div class="tx"><span>${nom}</span><b>${val}</b>${sous ? `<small>${sous}</small>` : ""}</div></div>`;
+    return `<div class="tile ${c}" data-e="${esc(id)}"><div class="ic"><ha-icon icon="${icon}"></ha-icon></div><div class="tx"><span>${nom}</span><b>${val}</b>${sous ? `<small title="${sous}">${sous}</small>` : ""}</div></div>`;
   }
 
   _pneu(k) {
@@ -247,7 +262,7 @@ class Obd2haCard extends HTMLElement {
     const badge = `<span class="badge${on ? " on" : ""}">${sport ? "<i></i>" : ""}${on ? "En ligne" : "Hors ligne"} (OBD2HA)</span>`;
     const sous = `Statut : ${on ? "Connecté" : "Déconnecté"} • ${roule ? "En déplacement" : "Immobile"}${sport ? "" : ` • Moteur ${tourne ? "tourne" : "arrêté"}`}${this._n("km") !== null ? ` • ${this._u("km", 0)}` : ""}`;
     const btn = (x, i, n) => `<button data-a="${x}" title="${n}" aria-label="${n}"><ha-icon icon="${i}"></ha-icon></button>`;
-    const head = `<header><ha-icon class="logo" icon="${sport ? "mdi:car" : "mdi:car-side"}"></ha-icon><div class="ti"><h2>OBD2HA • ${esc(c.nom || t.nom)}</h2><p><span>${esc(sous)}</span>${sport ? "" : badge}</p></div>${sport ? badge : ""}` +
+    const head = `<header><ha-icon class="logo" icon="${sport ? "mdi:car" : "mdi:car-side"}"></ha-icon><div class="ti"><h2>OBD2HA • ${esc(c.nom || t.nom)}</h2><p><span>${esc(sous)}</span></p></div>${badge}` +
       `<nav>${btn("recharger", "mdi:refresh", "Recharger la page")}${btn("appareil", "mdi:cog", "Ouvrir l'appareil")}${btn("liste", "mdi:dots-vertical", "Tous les capteurs")}</nav></header>`;
 
     const dials = this._dial({ v: rpm, max: Number(c.max_regime), pas: 1000, u: "tr/min", nom: "Régime Moteur", id: this._id("regime"), lueur: true, sous: this._n("ralenti") !== null ? `Consigne ralenti : ${fmt(this._n("ralenti"))}` : "" }) +
@@ -289,7 +304,7 @@ class Obd2haCard extends HTMLElement {
       batterie: () => aBat && this._tile("mdi:car-battery", "Batterie", `${volt}${watt}`, batId),
       km: () => T("mdi:speedometer", "Kilométrage", "km", 0),
       carburant: () => a("carburant") && this._tile("mdi:gas-station", "Niveau Carburant", `${this._u("carburant", pct ? 0 : 1)}${plein}`, this._id("carburant"), "", "or"),
-      charge: () => T("mdi:gauge", "Charge Moteur", "charge", 1, a("charge_abs") && sport ? `Charge absolue : ${this._u("charge_abs", 1)}` : ""),
+      charge: () => T("mdi:gauge", "Charge Moteur", "charge", 1, a("charge_abs") && sport ? `Absolue : ${this._u("charge_abs", 1)}` : ""),
       collecteur: () => T("mdi:swap-horizontal", "Pression Collecteur", "collecteur", 0),
       volet: () => T("mdi:fan", "Volet Compresseur", "volet", 1),
       avance: () => T("mdi:flash", "Avance Allumage", "avance", 1, a("avance_base") && sport ? `Base : ${this._u("avance_base", 1)}` : ""),
@@ -298,9 +313,9 @@ class Obd2haCard extends HTMLElement {
       ralenti: () => T("mdi:engine", "Consigne Ralenti", "ralenti", 0),
       debit: () => a("debit") && this._tile("mdi:gas-station-outline", "Débit Carburant", on ? this._u("debit", 1) : `0,0 ${this._unite("debit")}`, this._id("debit")),
       conso: () => T("mdi:leaf", "Conso. du trajet", "conso", 1),
-      trajet: () => a("trajet_km") && this._tile("mdi:road-variant", "Trajet", `${this._u("trajet_km", 1)}${tl !== null ? ` <i>(${fmt(tl, 1)} L${cout !== null ? ` • ${fmt(cout, 2)} €` : ""})</i>` : ""}`, this._id("trajet_km")),
+      trajet: () => a("trajet_km") && this._tile("mdi:road-variant", "Trajet", this._u("trajet_km", 1), this._id("trajet_km"), tl !== null ? `${fmt(tl, 1)} L${cout !== null ? ` • ${fmt(cout, 2)} €` : ""}` : ""),
       arret: () => T("mdi:timer-outline", "Temps à l'arrêt", "arret", 0),
-      vidange: () => (a("vidange_km") || a("vidange_j")) && this._tile("mdi:wrench", "Vidange", ["vidange_km", "vidange_j"].filter((k) => this._n(k) !== null).map((k) => this._u(k, 0)).join(" / ") || "—", this._id(a("vidange_km") ? "vidange_km" : "vidange_j")),
+      vidange: () => (a("vidange_km") || a("vidange_j")) && this._tile("mdi:wrench", "Vidange", this._u(a("vidange_km") ? "vidange_km" : "vidange_j", 0), this._id(a("vidange_km") ? "vidange_km" : "vidange_j"), a("vidange_km") && this._n("vidange_j") !== null ? this._u("vidange_j", 0) : ""),
       dtc: () => a("dtc") && this._tile("mdi:alert-circle-outline", "Codes Défaut", dtc === 0 ? "0 (Aucun)" : fmt(dtc), this._id("dtc"), "", dtc > 0 ? "ro" : ""),
     };
     let tiles = (c.tuiles || TUILES).map((k) => toutes[k]?.()).filter(Boolean);
@@ -315,9 +330,9 @@ class Obd2haCard extends HTMLElement {
     const cam = a("dashcam") ? (this._s("dashcam") === "on" ? "Active" : "Désactivée") : "";
     const titre = `<h3>${sport ? `<ha-icon icon="mdi:engine"></ha-icon>` : ""}${cyl ? (sport ? "Santé Moteur &amp; Cylindres" : "Ratés d'allumage par cylindre :") : "Santé Moteur"}</h3>`;
     const corps = `${titre}${cyl ? `<div class="cyl">${cyl}</div>` : ""}${o2 ? `<p>${o2}</p>` : ""}`;
-    const sante = sport
-      ? `<section class="sante">${cyl || o2 ? `<div class="sg">${corps}</div>` : ""}<div class="ad"><div>Adaptateur OBD2 : <b>${adapt}</b><br>Position : <b>${esc(pos)}</b>${cam ? ` • Dashcam : <b>${cam}</b>` : ""}</div><ha-icon icon="mdi:car-wireless"></ha-icon></div></section>`
-      : `${cyl || o2 ? `<section class="sante">${corps}</section>` : ""}<footer><span>Adaptateur OBD2 : <b>${adapt}</b></span><span>Position : <b>${esc(pos)}</b></span>${cam ? `<span>Dashcam : <b>${cam}</b></span>` : ""}<span>Dernière activité : <b>${activite}</b></span></footer>`;
+    const sante = `${cyl || o2 ? `<section class="sante">${corps}</section>` : ""}<footer><span>Adaptateur OBD2 : <b>${adapt}</b></span><span>Position : <b>${esc(pos)}</b></span>${cam ? `<span>Dashcam : <b>${cam}</b></span>` : ""}<span>Dernière activité : <b>${activite}</b></span></footer>`;
+    const plie = this._replie();
+    const pli = `<button class="pli" data-a="plier" aria-expanded="${!plie}"><ha-icon icon="mdi:chevron-${plie ? "down" : "up"}"></ha-icon>${plie ? "Afficher les détails" : "Masquer les détails"}</button>`;
 
     let liste = "";
     if (this._open) {
@@ -327,7 +342,7 @@ class Obd2haCard extends HTMLElement {
       }).sort((x, y) => x[0].localeCompare(y[0], "fr"));
       liste = `<div class="liste">${rows.map(([n, x, i]) => `<div data-e="${esc(i)}"><span>${esc(n)}</span><b>${esc(x)}</b></div>`).join("")}</div>`;
     }
-    this._pose(`${c.style}${on ? "" : " off"}`, `${head}<div class="corps"><div class="hero"><div class="g"><div class="dials">${dials}</div>${pill}</div>${scene}</div>${tiles.length ? `<div class="tiles">${tiles.join("")}</div>` : ""}${sante}${liste}</div>`);
+    this._pose(`${c.style} ${c.theme}${on ? "" : " off"}`, `${head}<div class="corps"><div class="hero"><div class="g"><div class="dials">${dials}</div>${pill}</div>${scene}</div>${pli}${plie ? "" : `${tiles.length ? `<div class="tiles">${tiles.join("")}</div>` : ""}${sante}`}${liste}</div>`);
   }
 
   _pose(classe, html) {
@@ -350,7 +365,8 @@ class Obd2haCard extends HTMLElement {
     else if (el.dataset.a === "appareil") {
       const dev = this._hass.entities?.[this._id("connecte")]?.device_id;
       if (dev) { history.pushState(null, "", `/config/devices/device/${dev}`); window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } })); }
-    } else { this._open = !this._open; this._sig = null; this._update(); }
+    } else if (el.dataset.a === "plier") { this._plier(); this._sig = null; this._update(); }
+    else { this._open = !this._open; this._sig = null; this._update(); }
   }
 }
 
@@ -366,17 +382,17 @@ header { display: flex; align-items: center; gap: calc(var(--u) * 14); padding: 
 .logo { --mdc-icon-size: calc(var(--u) * 50); color: #a9b5c9; flex: none; }
 .ti { flex: 1; min-width: 0; }
 h2 { margin: 0; font-size: calc(var(--u) * 26); font-weight: 600; line-height: 1.2; }
-header p { margin: 2px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: calc(var(--u) * 15.5); color: var(--mu); }
+header p { margin: 2px 0 0; font-size: calc(var(--u) * 15.5); color: var(--mu); }
 .badge { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: calc(var(--u) * 14); font-weight: 500; padding: 3px 9px; border-radius: 6px; border: 1px solid var(--ln); background: #252e42; color: var(--mu); }
 .badge.on { color: var(--ve); background: #1d3b34; border-color: #2f6b4d; }
 .badge i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-.sport .badge { border-radius: 99px; padding: 5px 12px; border-color: transparent; }
+.sport .badge { border-radius: 99px; border-color: transparent; }
 nav { display: flex; gap: calc(var(--u) * 11); flex: none; }
 button { width: calc(var(--u) * 40); height: calc(var(--u) * 40); min-width: 32px; min-height: 32px; display: grid; place-items: center; padding: 0; border-radius: 8px; border: 1px solid #3a465c; background: #252e42; color: #c3ccdb; --mdc-icon-size: 22px; }
 .sport button { background: none; border-color: transparent; }
 button:hover { background: #313c54; }
 .corps { padding: calc(var(--u) * 14) calc(var(--u) * 18) calc(var(--u) * 12); }
-.hero { display: grid; grid-template-columns: minmax(0, 44fr) minmax(0, 56fr); align-items: center; margin-bottom: calc(var(--u) * 14); }
+.hero { display: grid; grid-template-columns: minmax(0, 44fr) minmax(0, 56fr); align-items: center; min-height: 32cqi; }
 .sport .hero { background: #1f2537; border: 1px solid var(--ln); border-radius: calc(var(--u) * 14); padding: calc(var(--u) * 8); grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .dials { display: flex; justify-content: center; gap: calc(var(--u) * 18); }
 .dial { flex: 1 1 0; min-width: 0; max-width: calc(var(--u) * 204); text-align: center; display: flex; flex-direction: column; }
@@ -401,6 +417,8 @@ svg text { text-anchor: middle; font-family: inherit; }
 .pill.ro { background: #3d2229; border-color: #8a3b44; } .pill.ro ha-icon { color: var(--ro); }
 .scene { position: relative; width: 100%; container-type: inline-size; }
 .auto, .roue { position: absolute; inset: 0; background: #a9b5c9; -webkit-mask-size: 100% 100%; mask-size: 100% 100%; }
+.pli { width: 100%; height: auto; min-height: 30px; margin: calc(var(--u) * 11) 0 0; display: flex; justify-content: center; align-items: center; gap: 6px; font: inherit; font-size: calc(var(--u) * 15); color: var(--mu); background: none; border-color: var(--ln); --mdc-icon-size: 20px; }
+.sport .pli { border-color: var(--ln); }
 .photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .vide { margin: 0; color: var(--mu); }
 .scene > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -417,51 +435,61 @@ svg text { text-anchor: middle; font-family: inherit; }
 .tag.am { background: rgba(62, 50, 38, .94); border-color: #a87a3c; } .tag.am em { color: var(--am); }
 .tag.ro { background: rgba(70, 34, 40, .94); border-color: #b04a52; } .tag.ro em { color: var(--ro); }
 .tag ha-icon { color: #b9c3d4; }
-.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(var(--u) * 11); }
-.tile { display: flex; align-items: center; gap: calc(var(--u) * 13); min-height: calc(var(--u) * 64); padding: calc(var(--u) * 8) calc(var(--u) * 14); background: var(--pa); border: 1px solid var(--ln); border-radius: calc(var(--u) * 9); min-width: 0; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: calc(var(--u) * 11); margin-top: calc(var(--u) * 11); }
+.tile { display: flex; align-items: center; gap: calc(var(--u) * 13); min-height: calc(var(--u) * 84); padding: calc(var(--u) * 8) calc(var(--u) * 14); background: var(--pa); border: 1px solid var(--ln); border-radius: calc(var(--u) * 9); min-width: 0; }
 .tile:hover, .cy:hover { border-color: #4b5a75; }
 .ic { flex: none; color: #a3afc3; --mdc-icon-size: calc(var(--u) * 36); display: grid; place-items: center; }
-.sport .tile { min-height: calc(var(--u) * 84); align-items: flex-start; padding-top: calc(var(--u) * 13); }
-.sport .tile:nth-child(n+9) { min-height: calc(var(--u) * 70); }
 .sport .ic { width: calc(var(--u) * 40); height: calc(var(--u) * 40); border-radius: 50%; background: #2b364b; --mdc-icon-size: calc(var(--u) * 25); }
 .tile.or .ic { color: #f0944d; } .tile.ro { border-color: #8a3b44; } .tile.ro .ic, .tile.ro b { color: var(--ro); }
 .tx { min-width: 0; display: flex; flex-direction: column; }
 .tx span { font-size: calc(var(--u) * 15.5); color: var(--mu); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .sport .tx span { color: #d5dbe6; }
 .tx b { font-size: calc(var(--u) * 20); font-weight: 600; } .tx b i { font-style: normal; font-weight: 400; font-size: .75em; color: var(--mu); }
 .tx small { font-size: calc(var(--u) * 13); color: var(--mu); }
+.tx b, .tx small, .cy { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sante { margin-top: calc(var(--u) * 11); padding: calc(var(--u) * 11); background: var(--pa); border: 1px solid var(--ln); border-radius: calc(var(--u) * 9); }
-.sport .sante { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
-h3 { margin: 0 0 calc(var(--u) * 8); display: flex; align-items: center; gap: 7px; font-size: calc(var(--u) * 16); font-weight: 600; --mdc-icon-size: calc(var(--u) * 20); }
+h3 { margin: 0 0 calc(var(--u) * 8); min-height: calc(var(--u) * 21); display: flex; align-items: center; gap: 7px; font-size: calc(var(--u) * 16); font-weight: 600; --mdc-icon-size: calc(var(--u) * 20); }
 .cyl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(var(--u) * 11); font-size: calc(var(--u) * 16); }
 .cy { padding: calc(var(--u) * 6) calc(var(--u) * 10); background: #2a3447; border: 1px solid transparent; border-radius: 6px; }
 .cy em { font-style: normal; } .cy.am { color: var(--am); background: #40352c; border-color: #a87a3c; }
-.sport .cyl { display: flex; flex-wrap: wrap; gap: 4px 6px; } .sport .cy { background: none; padding: 3px 7px; font-weight: 500; } .sport .cy.am { background: #40352c; border-color: transparent; color: var(--tx); } .sport .cy.am em { color: var(--am); }
+.sport .cy { background: #263147; }
 .sante p { margin: calc(var(--u) * 7) 0 0; font-size: calc(var(--u) * 14.5); color: var(--mu); }
-.ad { flex: none; display: flex; align-items: center; gap: 12px; padding: calc(var(--u) * 6) calc(var(--u) * 9); background: #2a3449; border-radius: 7px; font-size: calc(var(--u) * 14); line-height: 1.4; color: #b5bfcf; --mdc-icon-size: calc(var(--u) * 28); }
-.ad b, footer b { color: var(--tx); font-weight: 500; }
+footer b { color: var(--tx); font-weight: 500; }
 footer { display: flex; justify-content: space-between; margin-top: calc(var(--u) * 11); font-size: calc(var(--u) * 15); color: var(--mu); }
 footer span + span { border-left: 1px solid var(--ln); padding-left: calc(var(--u) * 26); }
+/* thème de Home Assistant : les teintes viennent de ses variables, claires ou sombres */
+ha-card.ha { --ln: var(--divider-color, #8884); --tx: var(--primary-text-color); --mu: var(--secondary-text-color); --am: var(--warning-color, #ffa600); --ve: var(--success-color, #43a047); --ro: var(--error-color, #db4437);
+  --fo: var(--card-background-color, #1c1c1c); --pa: color-mix(in srgb, var(--tx) 5%, transparent); --f2: color-mix(in srgb, var(--tx) 9%, transparent); --gr: color-mix(in srgb, var(--tx) 22%, transparent); --ds: color-mix(in srgb, var(--tx) 70%, var(--fo));
+  background: var(--ha-card-background, var(--fo)); border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, #8884)); border-radius: var(--ha-card-border-radius, 12px); font-family: var(--ha-font-family-body, Roboto, sans-serif); }
+.ha header, ha-card.ha .hero { background: none; } ha-card.ha.sport .hero { background: var(--pa); }
+.ha .logo, .ha .ic, .ha .tag ha-icon { color: var(--ds); } .ha .auto { background: var(--ds); }
+ha-card.ha button, .ha .badge, .ha .pill { background: var(--f2); border-color: var(--ln); color: var(--tx); } ha-card.ha .badge, ha-card.ha .pli { color: var(--mu); } ha-card.ha.sport nav button, ha-card.ha .pli { background: none; } ha-card.ha button:hover { background: var(--gr); }
+ha-card.ha .badge.on { color: var(--ve); } ha-card.ha .badge.on, ha-card.ha .pill.ve { background: color-mix(in srgb, var(--ve) 15%, transparent); border-color: color-mix(in srgb, var(--ve) 40%, transparent); } .ha .pill.ve ha-icon { color: var(--ve); }
+ha-card.ha .pill.ro { background: color-mix(in srgb, var(--ro) 15%, transparent); border-color: var(--ro); }
+.ha .dv, .ha .nd { fill: var(--tx); } .ha .dv.a, .ha .du.a { fill: var(--am); } .ha .tr, .ha .in, .ha .tk { stroke: var(--gr); } .ha .in2 { stroke: color-mix(in srgb, var(--am) 45%, transparent); } .ha .dial .bl { stroke: var(--tx); } .ha .val { stroke: var(--am); }
+.ha .or, .ha .tk.or { stroke: var(--accent-color, #ff9800); } .ha .glow { filter: none; } .ha .tile.or .ic { color: var(--accent-color, #ff9800); }
+.ha .scene .tag { background: color-mix(in srgb, var(--tx) 8%, var(--fo)); border-color: var(--gr); } ha-card.ha.sport .scene path.am { stroke: var(--mu); } ha-card.ha .scene circle.am { fill: var(--am); color: var(--am); }
+.ha .scene .tag.ve { background: color-mix(in srgb, var(--ve) 15%, var(--fo)); border-color: var(--ve); } .ha .scene .tag.am { background: color-mix(in srgb, var(--am) 15%, var(--fo)); border-color: var(--am); } .ha .scene .tag.ro { background: color-mix(in srgb, var(--ro) 15%, var(--fo)); border-color: var(--ro); }
+ha-card.ha .tx span { color: var(--mu); } ha-card.ha.sport .ic, ha-card.ha .cy { background: var(--f2); } .ha .tile:hover, .ha .cy:hover { border-color: var(--gr); } .ha .tile.ro { border-color: var(--ro); } .ha .liste div { border-color: var(--ln); }
 .liste { margin-top: 12px; max-height: 420px; overflow: auto; border: 1px solid var(--ln); border-radius: 9px; font-size: 13.5px; }
 .liste div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 12px; border-bottom: 1px solid #263044; } .liste span { color: var(--mu); } .liste b { font-weight: 500; text-align: right; }
 @container (max-width: 780px) {
   ha-card { --u: .92px; }
-  header { flex-wrap: wrap; } .sport .ti { flex: 1 1 72%; } .sport nav { margin-left: auto; }
-  .hero, .sport .hero { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  header { flex-wrap: wrap; } .ti { flex: 1 1 72%; } nav { margin-left: auto; }
+  .hero, .sport .hero { grid-template-columns: minmax(0, 1fr); gap: 14px; min-height: 0; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .cyl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .sport .sante { flex-direction: column; align-items: stretch; } .ad { justify-content: space-between; }
+  .cyl { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cy { white-space: normal; }
   footer { display: grid; grid-template-columns: auto auto; gap: 6px 12px; } footer span + span { border: 0; padding: 0; }
 }
 @container (max-width: 520px) {
   ha-card { --u: .84px; }
-  .ti { flex: 1 1 70%; } nav { margin-left: auto; } h2 { font-size: 19px; } .logo { --mdc-icon-size: 34px; }
+  .ti { flex: 1 1 70%; } h2 { font-size: 19px; } .logo { --mdc-icon-size: 34px; }
   .dial b, .dial small { font-size: 13px; }
-  .tile, .sport .tile { padding: 8px; gap: 8px; } .ic { --mdc-icon-size: 24px; } .sport .ic { width: 30px; height: 30px; --mdc-icon-size: 19px; }
-  .tx b { font-size: 15.5px; }
+  .tile { padding: 8px; gap: 8px; } .ic { --mdc-icon-size: 24px; } .sport .ic { width: 30px; height: 30px; --mdc-icon-size: 19px; }
+  .tx b { font-size: 15.5px; } .tx span, .tx small { white-space: normal; }
   footer { grid-template-columns: 1fr; }
 }
-@container (max-width: 470px) { .scene .tag { padding: .25em .4em; } .tag.pneu ha-icon, .tag i { display: none; } .epure .scene .tag.arg { margin-top: -22px; } .epure .scene { margin-bottom: 10px; } }
-@container (max-width: 640px) { .epure .tag.pneu div { display: flex; flex-direction: column; } .epure .tag.arg { margin-top: -14px; } }
+@container (max-width: 470px) { .scene .tag { padding: .25em .4em; } .tag.pneu ha-icon, .tag i { display: none; } .scene .tag.arg { margin-top: -22px; } .epure .scene { margin-bottom: 10px; } }
+@container (max-width: 640px) { .tag.pneu div { display: flex; flex-direction: column; } .tag.arg { margin-top: -14px; } }
 `;
 
 // dessin au trait tiré d'une photo sous CC0 (voir README), servi en masque pour prendre la couleur de la carte

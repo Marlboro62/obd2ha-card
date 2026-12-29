@@ -7,6 +7,11 @@
 <meta name="description" content="Démonstration de la carte OBD2HA avec une voiture fictive.">
 <style>
   body { margin: 0; padding: 16px; background: #0b0e14; font-family: Roboto, system-ui, sans-serif; }
+  /* couleurs par défaut de Home Assistant, pour ?theme=ha et ?theme=ha&clair */
+  :root { --card-background-color: #1c1c1c; --primary-text-color: #e1e1e1; --secondary-text-color: #9b9b9b; --divider-color: #e1e1e11f; --success-color: #43a047; --warning-color: #ffa600; --error-color: #db4437; }
+  :root.clair { --card-background-color: #fff; --primary-text-color: #141414; --secondary-text-color: #5e5e5e; --divider-color: #0000001f; }
+  .clair body { background: #fafafa; }
+  main.cote { max-width: none; grid-template-columns: 1fr 1fr; align-items: start; }
   main { max-width: 1140px; margin: auto; display: grid; gap: 20px; }
 </style>
 </head>
@@ -38,9 +43,12 @@
   etats["device_tracker.obd2ha_demo"] = { state: "not_home", attributes: {} };
   const hass = { states: etats, entities: { [`${b}connectee`]: { device_id: "demo" } }, devices: { demo: { name: "Ma voiture" } }, callWS: async () => ({}) };
   const p = new URLSearchParams(location.search);
+  document.documentElement.classList.toggle("clair", p.has("clair"));
+  // ?cote : les deux styles côte à côte
+  if (p.has("cote")) document.getElementById("cartes").className = "cote";
   for (const style of p.get("style") ? [p.get("style")] : ["epure", "sport"]) {
     const c = document.createElement("obd2ha-card");
-    c.setConfig({ style });
+    c.setConfig({ style, replie: p.has("replie"), theme: p.get("theme") || "nuit" });
     c.hass = hass;
     document.getElementById("cartes").append(c);
   }
