@@ -1,7 +1,7 @@
 /* Carte OBD2HA pour Home Assistant : cadrans, dessin annoté, tuiles et santé moteur
    d'une voiture suivie par l'intégration OBD2HA.
    https://github.com/Marlboro62/obd2ha-card — AGPL-3.0 */
-const CARD_VERSION = "2.0.0-beta";
+const CARD_VERSION = "2.0.0-beta.2";
 
 const BAD = new Set(["unknown", "unavailable", "none", ""]);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -472,15 +472,20 @@ ha-card.ha .pill.ro { background: color-mix(in srgb, var(--ro) 15%, transparent)
 ha-card.ha .tx span { color: var(--mu); } ha-card.ha.sport .ic, ha-card.ha .cy { background: var(--f2); } .ha .tile:hover, .ha .cy:hover { border-color: var(--gr); } .ha .tile.ro { border-color: var(--ro); } .ha .liste div { border-color: var(--ln); }
 .liste { margin-top: 12px; max-height: 420px; overflow: auto; border: 1px solid var(--ln); border-radius: 9px; font-size: 13.5px; }
 .liste div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 12px; border-bottom: 1px solid #263044; } .liste span { color: var(--mu); } .liste b { font-weight: 500; text-align: right; }
-@container (max-width: 780px) {
+@container (max-width: 800px) {
+  .tile { gap: 7px; padding-left: 8px; padding-right: 6px; } .tx span { font-size: 11.5px; letter-spacing: -.1px; }
+  .cy { padding-left: 6px; padding-right: 6px; letter-spacing: -.2px; }
+}
+@container (max-width: 720px) {
   ha-card { --u: .92px; }
   header { flex-wrap: wrap; } .ti { flex: 1 1 72%; } nav { margin-left: auto; }
-  .hero, .sport .hero { grid-template-columns: minmax(0, 1fr); gap: 14px; min-height: 0; }
+  .hero, .sport .hero { grid-template-columns: minmax(0, 1fr); gap: 14px; min-height: calc(54cqi + 256px); }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cyl { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cy { white-space: normal; }
   footer { display: grid; grid-template-columns: auto auto; gap: 6px 12px; } footer span + span { border: 0; padding: 0; }
 }
 @container (max-width: 520px) {
+  .hero, .sport .hero { min-height: 0; }
   ha-card { --u: .84px; }
   .ti { flex: 1 1 70%; } h2 { font-size: 19px; } .logo { --mdc-icon-size: 34px; }
   .dial b, .dial small { font-size: 13px; }
